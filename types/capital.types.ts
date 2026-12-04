@@ -19,6 +19,7 @@ export interface CapitalData {
 export interface LpCapitalData {
   usdValueNumber: number;
   usdValue: string;
+  pairLabel: 'WBTC/USDC' | 'WBTC/USDT';
   apr24hPercent: number | null;
   apr24hLabel: string | null;
   positionIds: number[];

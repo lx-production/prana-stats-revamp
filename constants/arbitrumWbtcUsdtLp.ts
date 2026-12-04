@@ -1,14 +1,16 @@
-// Arbitrum WBTC/USDT LP Constants
+// Arbitrum WBTC LP constants. WBTC/USDC is preferred; WBTC/USDT is the fallback.
 import { SERVER_CACHE_TTL_MS } from './cachePolicy.ts';
 
 // Contract addresses
 export const NONFUNGIBLE_POSITION_MANAGER = '0xC36442b4a4522E871399CD717aBDD847Ab11FE88';
+export const WBTC_USDC_POOL = '0x0E4831319A50228B9e450861297aB92dee15B44F';
 export const WBTC_USDT_POOL = '0x5969EFddE3cF5C0D9a88aE51E47d721096A97203';
-// Pool configuration
+// Pool configuration. Both pools use the 0.05% fee tier.
 export const POOL_FEE = 0.0005; // 0.05%
 export const LP_TOKEN_ID_CACHE_TTL_MS = SERVER_CACHE_TTL_MS.lpTokenId;
 
 // Token addresses
+export const ARBITRUM_USDC = '0xaf88d065e77c8cC2239327C5EDb3A432268e5831';
 export const ARBITRUM_USDT = '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9';
 export const ARBITRUM_WBTC = '0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f';
 

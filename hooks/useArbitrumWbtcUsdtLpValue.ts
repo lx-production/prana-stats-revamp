@@ -6,6 +6,7 @@ import type { LpCapitalApiResponse } from '../types/api.types';
 const initialState: LpCapitalData = {
   usdValueNumber: 0,
   usdValue: '$0.00',
+  pairLabel: 'WBTC/USDC',
   apr24hPercent: null,
   apr24hLabel: null,
   positionIds: [],
@@ -35,6 +36,7 @@ export const useArbitrumWbtcUsdtLpValue = (): LpCapitalData => {
       setState({
         usdValueNumber: 0,
         usdValue: '$0.00',
+        pairLabel: 'WBTC/USDC',
         apr24hPercent: null,
         apr24hLabel: null,
         positionIds: [],

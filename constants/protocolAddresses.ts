@@ -9,7 +9,7 @@ import type { HexAddress } from '../types/blockchain.types.ts';
 export const PRANA_PROTOCOL_ADDRESS: HexAddress =
   '0x696b00596F553FcF6F98EeBfD58F48d2645D7E1b';
 
-/** Protocol reserve + Arbitrum WBTC/USDT LP NFT owner. */
+/** Protocol reserve + Arbitrum WBTC/USDC and WBTC/USDT LP NFT owner. */
 export const PROTOCOL_RESERVE_ADDRESS: HexAddress =
   '0x917d8fc3938FDB924332ad3B4771B234E5F468DC';
 

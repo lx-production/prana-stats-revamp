@@ -175,7 +175,7 @@ export async function loadSummaryMarkdown(): Promise<string> {
     mdList([
       `Total protocol controlled non-native capital: ${formatUsd(protocolCapitalUsd)}`,
       ...capital.items.map((item) => `${item.network} ${item.tokenSymbol}: ${item.amount} ${item.tokenSymbol} at ${item.address}${item.usdValue ? ` (${item.usdValue})` : ''}`),
-      `Arbitrum WBTC/USDT LP: ${lpCapital.usdValue}; 24h APR: ${lpCapital.apr24hLabel ?? 'N/A'}; active positions: ${lpCapital.activePositionsCount}; position IDs: ${lpCapital.positionIds.join(', ') || 'N/A'}`,
+      `Arbitrum ${lpCapital.pairLabel} LP: ${lpCapital.usdValue}; 24h APR: ${lpCapital.apr24hLabel ?? 'N/A'}; active positions: ${lpCapital.activePositionsCount}; position IDs: ${lpCapital.positionIds.join(', ') || 'N/A'}`,
     ]),
     '',
     '## Liquidity And Supply',

@@ -14,6 +14,7 @@ export const Capital: React.FC = () => {
   const {
     usdValue: lpUsdValue,
     usdValueNumber: lpUsdValueNumber,
+    pairLabel,
     apr24hLabel,
     isLoading: isLpLoading,
     error: lpError,
@@ -120,7 +121,7 @@ export const Capital: React.FC = () => {
                             {PROTOCOL_RESERVE_ADDRESS}
                             <InfoTooltip
                               ariaLabel="LP position details"
-                              text="Uniswap V3 LP WBTC/USDT"
+                              text={`Uniswap V3 LP ${pairLabel}`}
                             />
                           </div>
                         </div>
