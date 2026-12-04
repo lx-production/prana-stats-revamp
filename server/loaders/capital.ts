@@ -2,12 +2,11 @@ import { ethers } from 'ethers';
 import { erc20Abi } from 'viem';
 import { formatUsd } from '../../utils/formatters.ts';
 import { loadPranaPricesBundle } from './pranaPrices.ts';
-import { ARBITRUM_USDT } from '../../constants/arbitrumWbtcUsdtLp.ts';
 import { USDT_POLYGON_ADDRESS } from '../../constants/swapContracts.ts';
 import { getServerArbitrumProvider, getServerPolygonProvider } from '../utils/providers.ts';
 import { SELL_BOND_ADDRESS_V2, SELL_BOND_COMMITTED_WBTC_ABI } from '../../constants/bonds.ts';
 import { BUY_DIPS_WALLET_ADDRESS_2, PRANA_PROTOCOL_ADDRESS } from '../../constants/protocolAddresses.ts';
-import { MULTICALL3_ABI, MULTICALL3_ADDRESS, USDT_DECIMALS, WBTC_ADDRESS, WBTC_DECIMALS, WBTC_PRANA_V3_POOL } from '../../constants/sharedContracts.ts';
+import { ARBITRUM_USDT, MULTICALL3_ABI, MULTICALL3_ADDRESS, USDT_DECIMALS, WBTC_ADDRESS, WBTC_DECIMALS, WBTC_PRANA_V3_POOL } from '../../constants/sharedContracts.ts';
 
 import type { CapitalApiResponse } from '../../types/api.types.ts';
 

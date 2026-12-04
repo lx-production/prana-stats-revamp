@@ -2,6 +2,7 @@ import type { HexAddress } from '../types/blockchain.types.ts';
 
 export const WBTC_ADDRESS: HexAddress = '0x1BFD67037B42Cf73acF2047067bd4F2C47D9BfD6';
 export const PRANA_ADDRESS: HexAddress = '0x928277e774F34272717EADFafC3fd802dAfBD0F5';
+export const ARBITRUM_USDT: HexAddress = '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9';
 
 // Token Decimals
 export const PRANA_DECIMALS = 9;

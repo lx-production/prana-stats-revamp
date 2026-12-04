@@ -15,15 +15,18 @@ const initialState: LpCapitalData = {
   error: null,
 };
 
-export const useArbitrumWbtcUsdtLpValue = (): LpCapitalData => {
+export const useLpCapital = (): LpCapitalData => {
   const [state, setState] = useState<LpCapitalData>(initialState);
 
   const fetchLpValue = useCallback(async () => {
     setState((prev) => ({ ...prev, isLoading: true, error: null }));
 
     try {
+      const data = await fetchJson<LpCapitalApiResponse>('/api/lp-capital');
       setState({
-        ...(await fetchJson<LpCapitalApiResponse>('/api/lp-capital')),
+        ...data,
+        // Older browser-cached responses contain only WBTC/USDT data.
+        pairLabel: data.pairLabel ?? 'WBTC/USDT',
         isLoading: false,
         error: null,
       });
@@ -34,13 +37,7 @@ export const useArbitrumWbtcUsdtLpValue = (): LpCapitalData => {
           : 'Failed to fetch LP value';
 
       setState({
-        usdValueNumber: 0,
-        usdValue: '$0.00',
-        pairLabel: 'WBTC/USDC',
-        apr24hPercent: null,
-        apr24hLabel: null,
-        positionIds: [],
-        activePositionsCount: 0,
+        ...initialState,
         isLoading: false,
         error: message,
       });

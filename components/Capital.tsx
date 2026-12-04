@@ -6,7 +6,7 @@ import { SELL_BOND_ADDRESS_V2 } from '../constants/bonds';
 import { WBTC_PRANA_V3_POOL } from '../constants/sharedContracts';
 import { computeProtocolCapitalUsd } from '../utils/protocolCapital';
 import { PROTOCOL_RESERVE_ADDRESS } from '../constants/protocolAddresses';
-import { useArbitrumWbtcUsdtLpValue } from '../hooks/useArbitrumWbtcUsdtLpValue';
+import { useLpCapital } from '../hooks/useLpCapital';
 
 export const Capital: React.FC = () => {
   const { items, isLoading, error } = useCapital();
@@ -18,7 +18,7 @@ export const Capital: React.FC = () => {
     apr24hLabel,
     isLoading: isLpLoading,
     error: lpError,
-  } = useArbitrumWbtcUsdtLpValue();
+  } = useLpCapital();
 
   const groupedItems = items.reduce<Record<string, typeof items>>((acc, item) => {
     if (!acc[item.network]) {

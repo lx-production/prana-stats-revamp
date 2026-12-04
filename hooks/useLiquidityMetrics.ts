@@ -4,7 +4,7 @@ import { usePranaPrices } from './usePranaPrices';
 import { useTopHoldingAddresses } from './useTopHoldingAddresses';
 import { computeProtocolCapitalUsd } from '../utils/protocolCapital';
 import { computeSupplyMetrics } from '../utils/supplyMetrics';
-import { useArbitrumWbtcUsdtLpValue } from './useArbitrumWbtcUsdtLpValue';
+import { useLpCapital } from './useLpCapital';
 import { computeLiquidityMetrics, getDexPoolPranaAmount, getDexPoolWbtcUsdValue } from '../utils/liquidityMetrics';
 import type { LiquidityMetricsData } from '../types/liquidityMetrics.types';
 
@@ -15,7 +15,7 @@ export function useLiquidityMetrics(): LiquidityMetricsData {
     usdValueNumber: lpUsdValueNumber,
     isLoading: isLpLoading,
     error: lpError,
-  } = useArbitrumWbtcUsdtLpValue();
+  } = useLpCapital();
   const {
     btcPriceUsd,
     latestSatPrice,

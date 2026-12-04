@@ -245,7 +245,7 @@ giá trị này thay vì lặp lại address literals.
 | `constants/swapContracts.ts` | Timing, slippage, router/quoter deployments, token allowlist, và ABI của Swap; capital loader hiện cũng tái dùng địa chỉ Polygon USDT |
 | `constants/stakingContracts.ts` | Staking/interest deployments, ABI đọc PRANA account, permit constants, và ABI Staking; cũng cung cấp địa chỉ dùng bởi top-holder/staking statistics trên homepage |
 | `constants/topHoldingAddresses.ts` | Registry presentation của Stats, lắp từ địa chỉ PRANA Protocol, pool, bond, và Staking chuẩn |
-| `constants/arbitrumWbtcUsdtLp.ts` | Cấu hình Stats/server và ABI cho vị thế Arbitrum WBTC/USDT LP |
+| `constants/arbitrumWbtcLp.ts` | Cấu hình pool và ABI dùng chung cho các vị thế LP WBTC/USDC và WBTC/USDT trên Arbitrum |
 | `constants/bonds.ts` và file liên quan | Bond deployments, ABI, và input tính toán Stats/bond |
 | `constants/pranaStats.ts`, `bondStats.ts`, `stakingStats.ts` | Initial UI state cho các card API độc lập trên homepage |
 

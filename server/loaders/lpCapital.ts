@@ -1,22 +1,12 @@
 import { ethers } from 'ethers';
-import { fetchJsonSafe } from '../../utils/fetchJson.ts';
-import { getServerArbitrumProvider } from '../utils/providers.ts';
-import { calculatePositionMath } from '../../utils/uniswapV3Helpers.ts';
+import { ARBITRUM_WBTC, ERC721_ENUMERABLE_ABI, NONFUNGIBLE_POSITION_MANAGER, POOL_ABI, POOL_FEE, POSITION_MANAGER_ABI, STABLECOIN_DECIMALS, WBTC_LP_POOLS } from '../../constants/arbitrumWbtcLp.ts';
+import { SERVER_CACHE_TTL_MS } from '../../constants/cachePolicy.ts';
 import { PROTOCOL_RESERVE_ADDRESS } from '../../constants/protocolAddresses.ts';
-import { MULTICALL3_ABI, MULTICALL3_ADDRESS } from '../../constants/sharedContracts.ts';
-import {
-  ARBITRUM_USDC,
-  ARBITRUM_USDT,
-  ARBITRUM_WBTC,
-  ERC721_ENUMERABLE_ABI,
-  LP_TOKEN_ID_CACHE_TTL_MS,
-  NONFUNGIBLE_POSITION_MANAGER,
-  POOL_ABI,
-  POOL_FEE,
-  POSITION_MANAGER_ABI,
-  WBTC_USDC_POOL,
-  WBTC_USDT_POOL,
-} from '../../constants/arbitrumWbtcUsdtLp.ts';
+import { MULTICALL3_ABI, MULTICALL3_ADDRESS, WBTC_DECIMALS } from '../../constants/sharedContracts.ts';
+import { fetchJsonSafe } from '../../utils/fetchJson.ts';
+import { formatUsd } from '../../utils/formatters.ts';
+import { calculatePositionMath, type TickFeeGrowth } from '../../utils/uniswapV3Helpers.ts';
+import { getServerArbitrumProvider } from '../utils/providers.ts';
 
 import type { LpCapitalApiResponse } from '../../types/api.types.ts';
 
@@ -31,79 +21,52 @@ interface GeckoPoolResponse {
   };
 }
 
-type CachedLpTokenId = {
-  tokenId: number;
-  poolAddress: string;
-  expiresAt: number;
-};
-
 type MulticallResult = {
-  success?: boolean;
-  returnData?: string;
+  success: boolean;
+  returnData: string;
 };
 
-type LpPoolTarget = {
+type LpPool = {
   address: string;
-  pairLabel: 'WBTC/USDC' | 'WBTC/USDT';
+  pairLabel: LpCapitalApiResponse['pairLabel'];
   token0: string;
   token1: string;
   token0IsWbtc: boolean;
 };
 
-type SelectedLpPosition = {
-  tokenId: number;
-  position: any;
-  pool: LpPoolTarget;
+type LpPosition = {
+  token0: string;
+  token1: string;
+  fee: bigint;
+  tickLower: bigint;
+  tickUpper: bigint;
+  liquidity: bigint;
+  feeGrowthInside0LastX128: bigint;
+  feeGrowthInside1LastX128: bigint;
+  tokensOwed0: bigint;
+  tokensOwed1: bigint;
 };
 
-let cachedLpTokenId: CachedLpTokenId | null = null;
+type SelectedLpPosition = {
+  tokenId: bigint;
+  position: LpPosition;
+  pool: LpPool;
+};
+
+const [preferredPool, fallbackPool] = WBTC_LP_POOLS.map(({ address, pairLabel, quoteToken }): LpPool => {
+  const [token0, token1] = [ARBITRUM_WBTC, quoteToken.toLowerCase()].sort();
+  return { address, pairLabel, token0, token1, token0IsWbtc: token0 === ARBITRUM_WBTC };
+});
 
 const POOL_IFACE = new ethers.Interface(POOL_ABI);
 const POSITION_MANAGER_IFACE = new ethers.Interface([...ERC721_ENUMERABLE_ABI, ...POSITION_MANAGER_ABI]);
-const EXPECTED_POOL_FEE_RAW = BigInt(Math.round(POOL_FEE * 1_000_000));
+const RESERVE_OWNER = PROTOCOL_RESERVE_ADDRESS.toLowerCase();
 
-function makePoolTarget(
-  quoteToken: string,
-  poolAddress: string,
-  pairLabel: LpPoolTarget['pairLabel']
-): LpPoolTarget {
-  const [token0, token1] = [quoteToken, ARBITRUM_WBTC]
-    .map((address) => address.toLowerCase())
-    .sort();
-
-  return {
-    address: poolAddress,
-    pairLabel,
-    token0,
-    token1,
-    token0IsWbtc: token0 === ARBITRUM_WBTC.toLowerCase(),
-  };
-}
-
-// WBTC/USDC is checked first. WBTC/USDT is used only when USDC has no active position.
-const WBTC_USDC_POOL_TARGET = makePoolTarget(ARBITRUM_USDC, WBTC_USDC_POOL, 'WBTC/USDC');
-const WBTC_USDT_POOL_TARGET = makePoolTarget(ARBITRUM_USDT, WBTC_USDT_POOL, 'WBTC/USDT');
-
-function getCachedLpTokenId(): CachedLpTokenId | null {
-  const now = Date.now();
-  return cachedLpTokenId && cachedLpTokenId.expiresAt > now ? cachedLpTokenId : null;
-}
-
-function setCachedLpTokenId(value: CachedLpTokenId | null) {
-  cachedLpTokenId = value;
-}
-
-function rememberPosition(tokenId: number, pool: LpPoolTarget, now: number) {
-  setCachedLpTokenId({
-    tokenId,
-    poolAddress: pool.address,
-    expiresAt: now + LP_TOKEN_ID_CACHE_TTL_MS,
-  });
-}
+let cachedPreferredToken: { tokenId: bigint; expiresAt: number } | null = null;
 
 async function runMulticall(
   provider: ethers.JsonRpcProvider,
-  calls: Array<{ target: string; allowFailure: boolean; callData: string }>
+  calls: Array<{ target: string; allowFailure: boolean; callData: string }>,
 ): Promise<MulticallResult[]> {
   const multicall = new ethers.Contract(MULTICALL3_ADDRESS, MULTICALL3_ABI, provider);
   return (await multicall.aggregate3.staticCall(calls)) as MulticallResult[];
@@ -118,223 +81,144 @@ function decodeRequiredResult<T>(iface: ethers.Interface, method: string, result
   return (decoded.length === 1 ? decoded[0] : decoded) as T;
 }
 
-function positionMatchesPool(position: any, pool: LpPoolTarget) {
+function positionManagerCall(method: string, args: (string | bigint)[], allowFailure = false) {
+  return {
+    target: NONFUNGIBLE_POSITION_MANAGER,
+    allowFailure,
+    callData: POSITION_MANAGER_IFACE.encodeFunctionData(method, args),
+  };
+}
+
+function positionMatchesPool(position: LpPosition, pool: LpPool) {
   return (
-    String(position.token0).toLowerCase() === pool.token0 &&
-    String(position.token1).toLowerCase() === pool.token1 &&
-    BigInt(position.fee) === EXPECTED_POOL_FEE_RAW &&
-    BigInt(position.liquidity) > 0n
+    position.token0.toLowerCase() === pool.token0 &&
+    position.token1.toLowerCase() === pool.token1 &&
+    position.fee === POOL_FEE &&
+    position.liquidity > 0n
   );
 }
 
-async function readPosition(provider: ethers.JsonRpcProvider, tokenId: number) {
-  const [positionResult] = await runMulticall(provider, [
-    {
-      target: NONFUNGIBLE_POSITION_MANAGER,
-      allowFailure: false,
-      callData: POSITION_MANAGER_IFACE.encodeFunctionData('positions', [tokenId]),
-    },
-  ]);
-
-  return decodeRequiredResult<any>(POSITION_MANAGER_IFACE, 'positions', positionResult);
-}
-
-async function findPreferredPosition(
-  provider: ethers.JsonRpcProvider,
-  now: number
-): Promise<SelectedLpPosition | null> {
-  const cachedToken = getCachedLpTokenId();
-  const cachedPoolIsUsdc =
-    cachedToken !== null &&
-    cachedToken.poolAddress.toLowerCase() === WBTC_USDC_POOL_TARGET.address.toLowerCase();
-
-  if (cachedToken && cachedPoolIsUsdc) {
+async function findPreferredPosition(provider: ethers.JsonRpcProvider): Promise<SelectedLpPosition | null> {
+  const cached = cachedPreferredToken;
+  if (cached && cached.expiresAt > Date.now()) {
     try {
-      const cachedPosition = await readPosition(provider, cachedToken.tokenId);
-      if (positionMatchesPool(cachedPosition, WBTC_USDC_POOL_TARGET)) {
-        return {
-          tokenId: cachedToken.tokenId,
-          position: cachedPosition,
-          pool: WBTC_USDC_POOL_TARGET,
-        };
+      const [ownerResult, positionResult] = await runMulticall(provider, [
+        positionManagerCall('ownerOf', [cached.tokenId], true),
+        positionManagerCall('positions', [cached.tokenId], true),
+      ]);
+      const owner = decodeRequiredResult<string>(POSITION_MANAGER_IFACE, 'ownerOf', ownerResult);
+      const position = decodeRequiredResult<LpPosition>(POSITION_MANAGER_IFACE, 'positions', positionResult);
+      if (owner.toLowerCase() === RESERVE_OWNER && positionMatchesPool(position, preferredPool)) {
+        return { tokenId: cached.tokenId, position, pool: preferredPool };
       }
     } catch {
-      // The cached id is stale. Fall through and scan the wallet.
+      // A burned or unreadable cached NFT can be recovered by rescanning the wallet.
     }
-    setCachedLpTokenId(null);
   }
+  cachedPreferredToken = null;
 
   const [balanceResult] = await runMulticall(provider, [
-    {
-      target: NONFUNGIBLE_POSITION_MANAGER,
-      allowFailure: false,
-      callData: POSITION_MANAGER_IFACE.encodeFunctionData('balanceOf', [PROTOCOL_RESERVE_ADDRESS]),
-    },
+    positionManagerCall('balanceOf', [PROTOCOL_RESERVE_ADDRESS]),
   ]);
-  const ownerBalance = Number(decodeRequiredResult<bigint>(POSITION_MANAGER_IFACE, 'balanceOf', balanceResult));
-  let usdtFallback: SelectedLpPosition | null = null;
+  const ownerBalance = decodeRequiredResult<bigint>(POSITION_MANAGER_IFACE, 'balanceOf', balanceResult);
+  let fallback: SelectedLpPosition | null = null;
 
-  for (let ownerIndex = ownerBalance - 1; ownerIndex >= 0; ownerIndex -= 1) {
+  // Keep the first match in reverse owner-index order while looking for USDC.
+  for (let ownerIndex = ownerBalance - 1n; ownerIndex >= 0n; ownerIndex -= 1n) {
     const [tokenIdResult] = await runMulticall(provider, [
-      {
-        target: NONFUNGIBLE_POSITION_MANAGER,
-        allowFailure: false,
-        callData: POSITION_MANAGER_IFACE.encodeFunctionData('tokenOfOwnerByIndex', [
-          PROTOCOL_RESERVE_ADDRESS,
-          ownerIndex,
-        ]),
-      },
+      positionManagerCall('tokenOfOwnerByIndex', [PROTOCOL_RESERVE_ADDRESS, ownerIndex]),
     ]);
-    const tokenId = Number(decodeRequiredResult<bigint>(POSITION_MANAGER_IFACE, 'tokenOfOwnerByIndex', tokenIdResult));
-    const position = await readPosition(provider, tokenId);
+    const tokenId = decodeRequiredResult<bigint>(POSITION_MANAGER_IFACE, 'tokenOfOwnerByIndex', tokenIdResult);
+    const [positionResult] = await runMulticall(provider, [positionManagerCall('positions', [tokenId])]);
+    const position = decodeRequiredResult<LpPosition>(POSITION_MANAGER_IFACE, 'positions', positionResult);
 
-    if (positionMatchesPool(position, WBTC_USDC_POOL_TARGET)) {
-      rememberPosition(tokenId, WBTC_USDC_POOL_TARGET, now);
-      return {
-        tokenId,
-        position,
-        pool: WBTC_USDC_POOL_TARGET,
-      };
+    if (positionMatchesPool(position, preferredPool)) {
+      cachedPreferredToken = { tokenId, expiresAt: Date.now() + SERVER_CACHE_TTL_MS.lpTokenId };
+      return { tokenId, position, pool: preferredPool };
     }
-
-    if (!usdtFallback && positionMatchesPool(position, WBTC_USDT_POOL_TARGET)) {
-      usdtFallback = {
-        tokenId,
-        position,
-        pool: WBTC_USDT_POOL_TARGET,
-      };
+    if (!fallback && positionMatchesPool(position, fallbackPool)) {
+      fallback = { tokenId, position, pool: fallbackPool };
     }
   }
 
-  if (usdtFallback) {
-    rememberPosition(usdtFallback.tokenId, WBTC_USDT_POOL_TARGET, now);
-    return usdtFallback;
-  }
-
-  setCachedLpTokenId(null);
-  return null;
+  return fallback;
 }
 
-function geckoPoolUrl(poolAddress: string) {
-  return `https://api.geckoterminal.com/api/v2/networks/arbitrum/pools/${poolAddress.toLowerCase()}`;
+async function loadPositionUsdValue(
+  provider: ethers.JsonRpcProvider,
+  { position, pool }: SelectedLpPosition,
+): Promise<number> {
+  const { tickLower, tickUpper, liquidity } = position;
+  const calls = [
+    POOL_IFACE.encodeFunctionData('slot0'),
+    POOL_IFACE.encodeFunctionData('feeGrowthGlobal0X128'),
+    POOL_IFACE.encodeFunctionData('feeGrowthGlobal1X128'),
+    POOL_IFACE.encodeFunctionData('ticks', [tickLower]),
+    POOL_IFACE.encodeFunctionData('ticks', [tickUpper]),
+  ].map((callData) => ({ target: pool.address, allowFailure: false, callData }));
+  const [slot0Result, feeGrowth0Result, feeGrowth1Result, lowerTickResult, upperTickResult] =
+    await runMulticall(provider, calls);
+  const slot0 = decodeRequiredResult<{ tick: bigint; sqrtPriceX96: bigint }>(POOL_IFACE, 'slot0', slot0Result);
+  const currentTick = Number(slot0.tick);
+
+  const { totalToken0, totalToken1 } = calculatePositionMath({
+    currentTick,
+    tickLower: Number(tickLower),
+    tickUpper: Number(tickUpper),
+    liquidity,
+    sqrtPriceX96: slot0.sqrtPriceX96,
+    feeGrowthGlobal0X128: decodeRequiredResult<bigint>(POOL_IFACE, 'feeGrowthGlobal0X128', feeGrowth0Result),
+    feeGrowthGlobal1X128: decodeRequiredResult<bigint>(POOL_IFACE, 'feeGrowthGlobal1X128', feeGrowth1Result),
+    lowerTickData: decodeRequiredResult<TickFeeGrowth>(POOL_IFACE, 'ticks', lowerTickResult),
+    upperTickData: decodeRequiredResult<TickFeeGrowth>(POOL_IFACE, 'ticks', upperTickResult),
+    feeGrowthInside0LastX128: position.feeGrowthInside0LastX128,
+    feeGrowthInside1LastX128: position.feeGrowthInside1LastX128,
+    tokensOwed0: position.tokensOwed0,
+    tokensOwed1: position.tokensOwed1,
+  });
+
+  const [wbtcRaw, stableRaw] = pool.token0IsWbtc ? [totalToken0, totalToken1] : [totalToken1, totalToken0];
+  const wbtcAmount = Number(ethers.formatUnits(wbtcRaw, WBTC_DECIMALS));
+  const stableAmount = Number(ethers.formatUnits(stableRaw, STABLECOIN_DECIMALS));
+  const rawRatio = 1.0001 ** currentTick;
+  const wbtcPriceInStable = (pool.token0IsWbtc ? rawRatio : 1 / rawRatio) * 10 ** (WBTC_DECIMALS - STABLECOIN_DECIMALS);
+  const usdValue = stableAmount + wbtcAmount * wbtcPriceInStable;
+  return Number.isFinite(usdValue) ? usdValue : 0;
+}
+
+async function loadPoolApr(pool: LpPool): Promise<number | null> {
+  const url = `https://api.geckoterminal.com/api/v2/networks/arbitrum/pools/${pool.address.toLowerCase()}`;
+  const response = await fetchJsonSafe<GeckoPoolResponse>(url, {});
+  const volume24hUsd = Number(response?.data?.attributes?.volume_usd?.h24 || 0);
+  const tvlUsd = Number(response?.data?.attributes?.reserve_in_usd || 0);
+
+  if (!Number.isFinite(volume24hUsd) || !Number.isFinite(tvlUsd) || tvlUsd <= 0) {
+    return null;
+  }
+  const feeFraction = Number(POOL_FEE) / 1_000_000;
+  const apr = (volume24hUsd * feeFraction / tvlUsd) * 365 * 100;
+  return Number.isFinite(apr) ? apr : null;
 }
 
 export async function loadLpCapital(): Promise<LpCapitalApiResponse> {
   const provider = await getServerArbitrumProvider();
-  const now = Date.now();
-  const usdcGeckoPromise = fetchJsonSafe<GeckoPoolResponse>(geckoPoolUrl(WBTC_USDC_POOL_TARGET.address), {});
-  const selected = await findPreferredPosition(provider, now);
-
-  // No USDC position means the USDT pool is the one we price. Skip that pool entirely when USDC has a position.
-  const pool = selected?.pool ?? WBTC_USDT_POOL_TARGET;
-  const geckoPool =
-    pool.pairLabel === 'WBTC/USDC'
-      ? await usdcGeckoPromise
-      : await fetchJsonSafe<GeckoPoolResponse>(geckoPoolUrl(pool.address), {});
-
-  const [slot0Result, feeGrowth0Result, feeGrowth1Result] = await runMulticall(provider, [
-    {
-      target: pool.address,
-      allowFailure: false,
-      callData: POOL_IFACE.encodeFunctionData('slot0', []),
-    },
-    {
-      target: pool.address,
-      allowFailure: false,
-      callData: POOL_IFACE.encodeFunctionData('feeGrowthGlobal0X128', []),
-    },
-    {
-      target: pool.address,
-      allowFailure: false,
-      callData: POOL_IFACE.encodeFunctionData('feeGrowthGlobal1X128', []),
-    },
+  const selected = await findPreferredPosition(provider);
+  const pool = selected?.pool ?? fallbackPool;
+  const [usdValueNumber, apr24hPercent] = await Promise.all([
+    selected ? loadPositionUsdValue(provider, selected) : 0,
+    loadPoolApr(pool),
   ]);
-  const slot0 = decodeRequiredResult<any>(POOL_IFACE, 'slot0', slot0Result);
-  const feeGrowthGlobal0 = decodeRequiredResult<bigint>(POOL_IFACE, 'feeGrowthGlobal0X128', feeGrowth0Result);
-  const feeGrowthGlobal1 = decodeRequiredResult<bigint>(POOL_IFACE, 'feeGrowthGlobal1X128', feeGrowth1Result);
-  const currentTick = Number(slot0.tick);
-  const sqrtPriceX96 = BigInt(slot0.sqrtPriceX96);
-
-  let totalUsd = 0;
-  const matchedPositionIds: number[] = [];
-  let activeCount = 0;
-  const volume24hUsd = Number(geckoPool?.data?.attributes?.volume_usd?.h24 || 0);
-  const tvlUsd = Number(geckoPool?.data?.attributes?.reserve_in_usd || 0);
-
-  const apr24hPercentRaw =
-    Number.isFinite(volume24hUsd) && Number.isFinite(tvlUsd) && tvlUsd > 0
-      ? (volume24hUsd * POOL_FEE / tvlUsd) * 365 * 100
-      : null;
-  const apr24hPercent = apr24hPercentRaw !== null && Number.isFinite(apr24hPercentRaw) ? apr24hPercentRaw : null;
-
-  if (selected) {
-    matchedPositionIds.push(selected.tokenId);
-    activeCount = 1;
-
-    const tickLower = Number(selected.position.tickLower);
-    const tickUpper = Number(selected.position.tickUpper);
-    const liquidity = BigInt(selected.position.liquidity);
-
-    const [lowerTickResult, upperTickResult] = await runMulticall(provider, [
-      {
-        target: pool.address,
-        allowFailure: false,
-        callData: POOL_IFACE.encodeFunctionData('ticks', [tickLower]),
-      },
-      {
-        target: pool.address,
-        allowFailure: false,
-        callData: POOL_IFACE.encodeFunctionData('ticks', [tickUpper]),
-      },
-    ]);
-    const lowerTickData = decodeRequiredResult<any>(POOL_IFACE, 'ticks', lowerTickResult);
-    const upperTickData = decodeRequiredResult<any>(POOL_IFACE, 'ticks', upperTickResult);
-
-    const { totalToken0, totalToken1, wbtcPriceInUsdt } = calculatePositionMath({
-      currentTick,
-      tickLower,
-      tickUpper,
-      liquidity,
-      sqrtPriceX96,
-      feeGrowthGlobal0X128: BigInt(feeGrowthGlobal0),
-      feeGrowthGlobal1X128: BigInt(feeGrowthGlobal1),
-      lowerTickData: {
-        feeGrowthOutside0X128: BigInt(lowerTickData.feeGrowthOutside0X128),
-        feeGrowthOutside1X128: BigInt(lowerTickData.feeGrowthOutside1X128),
-      },
-      upperTickData: {
-        feeGrowthOutside0X128: BigInt(upperTickData.feeGrowthOutside0X128),
-        feeGrowthOutside1X128: BigInt(upperTickData.feeGrowthOutside1X128),
-      },
-      feeGrowthInside0LastX128: BigInt(selected.position.feeGrowthInside0LastX128),
-      feeGrowthInside1LastX128: BigInt(selected.position.feeGrowthInside1LastX128),
-      tokensOwed0: BigInt(selected.position.tokensOwed0),
-      tokensOwed1: BigInt(selected.position.tokensOwed1),
-      token0IsWbtc: pool.token0IsWbtc,
-    });
-
-    const wbtcAmount = Number(ethers.formatUnits(pool.token0IsWbtc ? totalToken0 : totalToken1, 8));
-    const stableAmount = Number(ethers.formatUnits(pool.token0IsWbtc ? totalToken1 : totalToken0, 6));
-    const usdValue = stableAmount + wbtcAmount * wbtcPriceInUsdt;
-    if (Number.isFinite(usdValue)) {
-      totalUsd = usdValue;
-    }
-  }
+  const positionIds = selected ? [Number(selected.tokenId)] : [];
 
   return {
-    usdValueNumber: Number.isFinite(totalUsd) ? totalUsd : 0,
-    usdValue: (Number.isFinite(totalUsd) ? totalUsd : 0).toLocaleString('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      maximumFractionDigits: 2,
-    }),
+    usdValueNumber,
+    usdValue: formatUsd(usdValueNumber),
     pairLabel: pool.pairLabel,
     apr24hPercent,
-    apr24hLabel:
-      apr24hPercent !== null
-        ? `${apr24hPercent.toLocaleString('en-US', { maximumFractionDigits: 2 })}%`
-        : null,
-    positionIds: matchedPositionIds,
-    activePositionsCount: activeCount,
+    apr24hLabel: apr24hPercent !== null
+      ? `${apr24hPercent.toLocaleString('en-US', { maximumFractionDigits: 2 })}%`
+      : null,
+    positionIds,
+    activePositionsCount: positionIds.length,
   };
 }

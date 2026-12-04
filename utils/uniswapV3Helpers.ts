@@ -1,4 +1,6 @@
-import { Q96, Q128, UINT256_MOD } from '../constants/arbitrumWbtcUsdtLp.ts';
+const Q96 = 2n ** 96n;
+const Q128 = 2n ** 128n;
+const UINT256_MOD = 2n ** 256n;
 
 /**
  * Performs subtraction in uint256 modulo arithmetic.
@@ -100,7 +102,7 @@ export const getAmountsForLiquidity = (
   };
 };
 
-type TickFeeGrowth = {
+export type TickFeeGrowth = {
   feeGrowthOutside0X128: bigint;
   feeGrowthOutside1X128: bigint;
 };
@@ -119,13 +121,11 @@ type PositionMathInput = {
   feeGrowthInside1LastX128: bigint;
   tokensOwed0: bigint;
   tokensOwed1: bigint;
-  token0IsWbtc: boolean;
 };
 
 type PositionMathOutput = {
   totalToken0: bigint;
   totalToken1: bigint;
-  wbtcPriceInUsdt: number;
 };
 
 export const calculatePositionMath = ({
@@ -142,7 +142,6 @@ export const calculatePositionMath = ({
   feeGrowthInside1LastX128,
   tokensOwed0,
   tokensOwed1,
-  token0IsWbtc,
 }: PositionMathInput): PositionMathOutput => {
   const feeGrowthBelow0 =
     currentTick >= tickLower
@@ -178,12 +177,8 @@ export const calculatePositionMath = ({
   const totalToken0 = principal.amount0 + uncollected0;
   const totalToken1 = principal.amount1 + uncollected1;
 
-  const priceToken1PerToken0 = Math.pow(1.0001, currentTick) * Math.pow(10, 8 - 6);
-  const wbtcPriceInUsdt = token0IsWbtc ? priceToken1PerToken0 : 1 / priceToken1PerToken0;
-
   return {
     totalToken0,
     totalToken1,
-    wbtcPriceInUsdt,
   };
 };

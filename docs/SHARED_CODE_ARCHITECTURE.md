@@ -248,7 +248,7 @@ these values rather than repeat address literals.
 | `constants/swapContracts.ts` | Swap timing, slippage, router/quoter deployments, token allowlist, and Swap ABIs; the capital loader currently also reuses the Polygon USDT address |
 | `constants/stakingContracts.ts` | Staking/interest deployments, PRANA account-read ABI, permit constants, and Staking ABI; also supplies addresses used by homepage top-holder/staking statistics |
 | `constants/topHoldingAddresses.ts` | Stats presentation registry assembled from canonical PRANA Protocol, pool, bond, and Staking addresses |
-| `constants/arbitrumWbtcUsdtLp.ts` | Stats/server configuration and ABIs for the Arbitrum WBTC/USDT LP position |
+| `constants/arbitrumWbtcLp.ts` | Arbitrum WBTC LP pool configuration and shared ABIs for WBTC/USDC and WBTC/USDT |
 | `constants/bonds.ts` and related files | Bond deployments, ABIs, and Stats/bond calculation inputs |
 | `constants/pranaStats.ts`, `bondStats.ts`, `stakingStats.ts` | Initial UI state for independent homepage API cards |
 

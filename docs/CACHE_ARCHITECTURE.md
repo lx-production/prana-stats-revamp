@@ -309,10 +309,11 @@ Top holdings in-memory cache (TTL = `SERVER_CACHE_TTL_MS.topHoldingsRefresh`):
 
 ### LP position NFT id cache
 
-`server/loaders/lpCapital.ts` keeps an in-memory **Uniswap V3 position NFT token id** for `PROTOCOL_RESERVE_ADDRESS`, separate from the `/api/lp-capital` response cache (`SERVER_CACHE_TTL_MS.lpCapitalApiResponse`, 1 hour).
+`server/loaders/lpCapital.ts` keeps the preferred **WBTC/USDC Uniswap V3 position NFT token id** in memory for `PROTOCOL_RESERVE_ADDRESS`, separate from the `/api/lp-capital` response cache (`SERVER_CACHE_TTL_MS.lpCapitalApiResponse`, 1 hour).
 
-- TTL is `LP_TOKEN_ID_CACHE_TTL_MS` from `constants/arbitrumWbtcUsdtLp.ts`, which is set to `SERVER_CACHE_TTL_MS.lpTokenId` (24 hours) in the central registry.
-- Each `loadLpCapital()` call still reads on-chain `positions(tokenId)` and checks the position is still active in the configured pool; if not, the id cache is cleared and the loader rescans wallet NFTs.
+- The token ID uses `SERVER_CACHE_TTL_MS.lpTokenId` (24 hours).
+- On a cache hit, `loadLpCapital()` verifies NFT ownership and positive WBTC/USDC liquidity on-chain. An expired or invalid ID triggers a fresh wallet scan.
+- With WBTC/USDT selected as the fallback, each snapshot refresh scans the wallet so a new WBTC/USDC position can take priority.
 - Server restart clears this cache.
 
 Purpose: avoid repeating `balanceOf` / `tokenOfOwnerByIndex` scans on every request while keeping USD value and pool state fresh for each response.
